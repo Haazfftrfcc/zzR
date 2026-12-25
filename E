@@ -1,0 +1,347 @@
+--[[
+    HQ Gun Model Replacement — 곡면/베벨 기반 고퀄 총기 형상 교체
+    - 모든 파츠가 원본 Handle에 WeldConstraint로 용접 → 자세 100% 따라감
+    - SpecialMesh(Sphere/Cylinder/Brick)로 베벨/곡면 처리 (각진 박스 최소화)
+    - 총열 배럴/스코프 렌즈/총구 브레이크/탄창/그립/개머리판/방아쇠울/레일/가늠쇠 디테일
+    - 금색+검정 스나이퍼 스타일 (스크린샷)
+]]
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local CoreGui = game:GetService("CoreGui")
+
+local lp = Players.LocalPlayer
+local cam = Workspace.CurrentCamera
+
+local CFG = {
+    enabled = true,
+    hideOriginal = true,
+    style = "GoldSniper",
+    glow = true,
+    -- 자세 보정: 원본 총의 축에 따라 필요시만 회전 (기본 0)
+    rotationFix = CFrame.new(),
+}
+
+local C = {
+    gold   = Color3.fromRGB(232, 190, 74),
+    goldHi = Color3.fromRGB(255, 230, 130),
+    dark   = Color3.fromRGB(22, 22, 26),
+    dark2  = Color3.fromRGB(38, 38, 44),
+    white  = Color3.fromRGB(235, 235, 240),
+    glass  = Color3.fromRGB(10, 20, 30),
+    glow   = Color3.fromRGB(255, 180, 60),
+    pink   = Color3.fromRGB(255, 46, 136),
+    cyan   = Color3.fromRGB(46, 230, 255),
+}
+
+-- mesh: "Brick"(기본) | "Sphere" | "Cylinder"(SpecialMesh) | "Wedge" | "Cone"
+-- spec: name, size(Vector3), offset(CFrame, Handle 기준, Z-가 총구 방향), color, mat, mesh, meshScale, refl
+local STYLES = {
+    GoldSniper = {
+        -- ═══ 몸통 (리시버) ═══
+        { name="ReceiverCore", size=Vector3.new(0.34, 0.34, 1.5), offset=CFrame.new(0, 0, 0.15), color="dark", mat="SmoothPlastic" },
+        { name="ReceiverTop",  size=Vector3.new(0.30, 0.10, 1.3), offset=CFrame.new(0, 0.20, 0.15), color="dark2", mat="SmoothPlastic" },
+        { name="ReceiverGold1",size=Vector3.new(0.36, 0.06, 1.2), offset=CFrame.new(0, 0.13, 0.15), color="gold", mat="SmoothPlastic" },
+        { name="ReceiverGold2",size=Vector3.new(0.36, 0.06, 1.0), offset=CFrame.new(0, -0.13, 0.15), color="gold", mat="SmoothPlastic" },
+        { name="ReceiverSideL",size=Vector3.new(0.02, 0.24, 1.1), offset=CFrame.new(0.18, 0, 0.15), color="gold", mat="SmoothPlastic" },
+        { name="ReceiverSideR",size=Vector3.new(0.02, 0.24, 1.1), offset=CFrame.new(-0.18, 0, 0.15), color="gold", mat="SmoothPlastic" },
+        -- 리시버 곡면 마감
+        { name="ReceiverRoundL",size=Vector3.new(0.06, 0.36, 1.4), offset=CFrame.new(0.17, 0, 0.15), color="dark", mat="SmoothPlastic", mesh="Cylinder", meshScale=Vector3.new(1, 1, 1) },
+        { name="ReceiverRoundR",size=Vector3.new(0.06, 0.36, 1.4), offset=CFrame.new(-0.17, 0, 0.15), color="dark", mat="SmoothPlastic", mesh="Cylinder" },
+
+        -- ═══ 총열 그룹 ═══
+        { name="BarrelBase",  size=Vector3.new(0.22, 0.22, 0.6), offset=CFrame.new(0, 0.02, -0.75), color="dark", mat="Metal", mesh="Cylinder" },
+        { name="Barrel",      size=Vector3.new(0.14, 0.14, 1.8), offset=CFrame.new(0, 0.02, -1.85), color="dark", mat="Metal", mesh="Cylinder" },
+        { name="BarrelGold1", size=Vector3.new(0.16, 0.16, 0.18),offset=CFrame.new(0, 0.02, -1.1),  color="gold", mat="SmoothPlastic", mesh="Cylinder" },
+        { name="BarrelGold2", size=Vector3.new(0.15, 0.15, 0.12),offset=CFrame.new(0, 0.02, -2.0),  color="gold", mat="SmoothPlastic", mesh="Cylinder" },
+        { name="Handguard",   size=Vector3.new(0.24, 0.24, 0.7), offset=CFrame.new(0, -0.02, -1.15),color="dark2", mat="SmoothPlastic" },
+        { name="HandguardVent1",size=Vector3.new(0.26, 0.08, 0.12),offset=CFrame.new(0, 0.04, -0.9), color="gold", mat="SmoothPlastic" },
+        { name="HandguardVent2",size=Vector3.new(0.26, 0.08, 0.12),offset=CFrame.new(0, 0.04, -1.2), color="gold", mat="SmoothPlastic" },
+        { name="HandguardVent3",size=Vector3.new(0.26, 0.08, 0.12),offset=CFrame.new(0, 0.04, -1.5), color="gold", mat="SmoothPlastic" },
+        -- 총구 브레이크
+        { name="MuzzleBrake", size=Vector3.new(0.28, 0.28, 0.32),offset=CFrame.new(0, 0.02, -2.9), color="dark", mat="Metal", mesh="Cylinder" },
+        { name="MuzzleBrakePort1",size=Vector3.new(0.30, 0.06, 0.08),offset=CFrame.new(0, 0.16, -2.85), color="dark", mat="Metal" },
+        { name="MuzzleBrakePort2",size=Vector3.new(0.30, 0.06, 0.08),offset=CFrame.new(0, 0.16, -2.98), color="dark", mat="Metal" },
+        { name="MuzzleRing",  size=Vector3.new(0.32, 0.32, 0.06),offset=CFrame.new(0, 0.02, -2.75), color="gold", mat="SmoothPlastic", mesh="Cylinder" },
+        { name="MuzzleTip",   size=Vector3.new(0.20, 0.20, 0.06),offset=CFrame.new(0, 0.02, -3.08), color="glass", mat="Glass" },
+
+        -- ═══ 스코프 ═══
+        { name="ScopeRing1",  size=Vector3.new(0.26, 0.26, 0.16),offset=CFrame.new(0, 0.44, -0.75), color="gold", mat="SmoothPlastic", mesh="Cylinder" },
+        { name="ScopeRing2",  size=Vector3.new(0.26, 0.26, 0.16),offset=CFrame.new(0, 0.44, 0.2),  color="gold", mat="SmoothPlastic", mesh="Cylinder" },
+        { name="ScopeTube",   size=Vector3.new(0.16, 0.16, 1.25),offset=CFrame.new(0, 0.44, -0.3), color="dark", mat="Metal", mesh="Cylinder" },
+        { name="ScopeFront",  size=Vector3.new(0.38, 0.38, 0.24),offset=CFrame.new(0, 0.44, -0.98),color="dark", mat="Metal", mesh="Cylinder" },
+        { name="ScopeFrontRing",size=Vector3.new(0.42, 0.42, 0.06),offset=CFrame.new(0, 0.44, -1.11),color="gold", mat="SmoothPlastic", mesh="Cylinder" },
+        { name="ScopeLensFront",size=Vector3.new(0.32, 0.32, 0.02),offset=CFrame.new(0, 0.44, -1.12),color="glass", mat="Glass", mesh="Cylinder" },
+        { name="ScopeBack",   size=Vector3.new(0.32, 0.32, 0.24),offset=CFrame.new(0, 0.44, 0.42), color="dark", mat="Metal", mesh="Cylinder" },
+        { name="ScopeBackRing",size=Vector3.new(0.36, 0.36, 0.06),offset=CFrame.new(0, 0.44, 0.55), color="gold", mat="SmoothPlastic", mesh="Cylinder" },
+        { name="ScopeLensBack",size=Vector3.new(0.26, 0.26, 0.02),offset=CFrame.new(0, 0.44, 0.56), color="glass", mat="Glass", mesh="Cylinder" },
+        { name="ScopeTurretTop",size=Vector3.new(0.10, 0.10, 0.12),offset=CFrame.new(0, 0.62, -0.3), color="gold", mat="SmoothPlastic", mesh="Cylinder" },
+        { name="ScopeTurretL",size=Vector3.new(0.10, 0.10, 0.12), offset=CFrame.new(0.24, 0.44, -0.3), color="gold", mat="SmoothPlastic", mesh="Cylinder" },
+        { name="ScopeTurretR",size=Vector3.new(0.10, 0.10, 0.12), offset=CFrame.new(-0.24, 0.44, -0.3), color="gold", mat="SmoothPlastic", mesh="Cylinder" },
+        { name="ScopeMountBase",size=Vector3.new(0.18, 0.14, 0.9),offset=CFrame.new(0, 0.26, -0.25), color="dark2", mat="SmoothPlastic" },
+
+        -- ═══ 레일 / 가늠쇠 ═══
+        { name="Rail",        size=Vector3.new(0.08, 0.04, 1.3), offset=CFrame.new(0, 0.26, 0.15), color="dark2", mat="Metal" },
+        { name="RailNotch1",  size=Vector3.new(0.10, 0.03, 0.06),offset=CFrame.new(0, 0.29, -0.2), color="gold", mat="SmoothPlastic" },
+        { name="RailNotch2",  size=Vector3.new(0.10, 0.03, 0.06),offset=CFrame.new(0, 0.29, 0.0),  color="gold", mat="SmoothPlastic" },
+        { name="RailNotch3",  size=Vector3.new(0.10, 0.03, 0.06),offset=CFrame.new(0, 0.29, 0.2),  color="gold", mat="SmoothPlastic" },
+        { name="FrontSight",  size=Vector3.new(0.04, 0.12, 0.04),offset=CFrame.new(0, 0.30, -0.9), color="gold", mat="SmoothPlastic" },
+        { name="RearSightL",  size=Vector3.new(0.03, 0.10, 0.05),offset=CFrame.new(0.06, 0.30, 0.4),color="gold", mat="SmoothPlastic" },
+        { name="RearSightR",  size=Vector3.new(0.03, 0.10, 0.05),offset=CFrame.new(-0.06, 0.30, 0.4),color="gold", mat="SmoothPlastic" },
+
+        -- ═══ 탄창 ═══
+        { name="MagWell",     size=Vector3.new(0.26, 0.12, 0.42),offset=CFrame.new(0, -0.22, -0.4), color="dark2", mat="SmoothPlastic" },
+        { name="Magazine",    size=Vector3.new(0.20, 0.40, 0.38),offset=CFrame.new(0, -0.46, -0.45),color="dark", mat="SmoothPlastic" },
+        { name="MagGold",     size=Vector3.new(0.22, 0.08, 0.40),offset=CFrame.new(0, -0.68, -0.45),color="gold", mat="SmoothPlastic" },
+        { name="MagRib1",     size=Vector3.new(0.21, 0.04, 0.39),offset=CFrame.new(0, -0.36, -0.45),color="gold", mat="SmoothPlastic" },
+        { name="MagRib2",     size=Vector3.new(0.21, 0.04, 0.39),offset=CFrame.new(0, -0.52, -0.45),color="gold", mat="SmoothPlastic" },
+
+        -- ═══ 그립 / 방아쇠 ═══
+        { name="GripBase",    size=Vector3.new(0.18, 0.42, 0.22),offset=CFrame.new(0, -0.34, 0.5),  color="dark", mat="SmoothPlastic" },
+        { name="GripPad",     size=Vector3.new(0.20, 0.10, 0.24),offset=CFrame.new(0, -0.56, 0.5),  color="gold", mat="SmoothPlastic" },
+        { name="GripRound",   size=Vector3.new(0.20, 0.44, 0.16),offset=CFrame.new(0, -0.34, 0.61), color="dark", mat="SmoothPlastic", mesh="Cylinder" },
+        { name="TriggerGuard",size=Vector3.new(0.06, 0.14, 0.34),offset=CFrame.new(0, -0.18, 0.15), color="dark2", mat="SmoothPlastic" },
+        { name="Trigger",     size=Vector3.new(0.04, 0.14, 0.05),offset=CFrame.new(0, -0.13, 0.18), color="gold", mat="SmoothPlastic" },
+
+        -- ═══ 스톡 ═══
+        { name="StockTube",   size=Vector3.new(0.16, 0.16, 0.5), offset=CFrame.new(0, -0.02, 1.1), color="dark", mat="Metal", mesh="Cylinder" },
+        { name="StockBody",   size=Vector3.new(0.28, 0.44, 0.65),offset=CFrame.new(0, -0.06, 1.35),color="dark", mat="SmoothPlastic" },
+        { name="StockGold",   size=Vector3.new(0.30, 0.16, 0.4), offset=CFrame.new(0, -0.22, 1.35),color="gold", mat="SmoothPlastic" },
+        { name="StockCheek",  size=Vector3.new(0.26, 0.12, 0.5), offset=CFrame.new(0, 0.18, 1.32), color="dark2", mat="SmoothPlastic" },
+        { name="StockPad",    size=Vector3.new(0.32, 0.48, 0.10),offset=CFrame.new(0, -0.06, 1.70),color="white", mat="SmoothPlastic" },
+        { name="StockPadGold",size=Vector3.new(0.34, 0.12, 0.04),offset=CFrame.new(0, 0.16, 1.72), color="gold", mat="SmoothPlastic" },
+        { name="StockSling",  size=Vector3.new(0.06, 0.06, 0.2), offset=CFrame.new(0.16, -0.12, 1.5),color="gold", mat="Metal" },
+    },
+    CyberRifle = {
+        { name="Body",     size=Vector3.new(0.34, 0.34, 1.5), offset=CFrame.new(0, 0, 0.15), color="dark", mat="SmoothPlastic" },
+        { name="BodyTop",  size=Vector3.new(0.30, 0.08, 1.3), offset=CFrame.new(0, 0.20, 0.15), color="dark2", mat="SmoothPlastic" },
+        { name="NeonTop",  size=Vector3.new(0.10, 0.05, 1.2), offset=CFrame.new(0, 0.25, 0.15), color="pink", mat="Neon" },
+        { name="NeonSideL",size=Vector3.new(0.04, 0.12, 1.0), offset=CFrame.new(0.19, 0, 0.15), color="cyan", mat="Neon" },
+        { name="NeonSideR",size=Vector3.new(0.04, 0.12, 1.0), offset=CFrame.new(-0.19, 0, 0.15), color="cyan", mat="Neon" },
+        { name="Barrel",   size=Vector3.new(0.14, 0.14, 1.6), offset=CFrame.new(0, 0.02, -1.35), color="dark", mat="Metal", mesh="Cylinder" },
+        { name="BarrelRing",size=Vector3.new(0.17, 0.17, 0.12),offset=CFrame.new(0, 0.02, -0.85), color="pink", mat="Neon", mesh="Cylinder" },
+        { name="Muzzle",   size=Vector3.new(0.24, 0.24, 0.28),offset=CFrame.new(0, 0.02, -2.1), color="dark", mat="Metal", mesh="Cylinder" },
+        { name="MuzzleRing",size=Vector3.new(0.28, 0.28, 0.06),offset=CFrame.new(0, 0.02, -2.0), color="pink", mat="Neon", mesh="Cylinder" },
+        { name="Magazine", size=Vector3.new(0.20, 0.40, 0.36),offset=CFrame.new(0, -0.42, -0.35), color="dark", mat="SmoothPlastic" },
+        { name="MagNeon",  size=Vector3.new(0.22, 0.08, 0.38),offset=CFrame.new(0, -0.65, -0.35), color="cyan", mat="Neon" },
+        { name="Stock",    size=Vector3.new(0.26, 0.4, 0.6),  offset=CFrame.new(0, -0.04, 1.05), color="dark", mat="SmoothPlastic" },
+        { name="StockNeon",size=Vector3.new(0.28, 0.08, 0.4), offset=CFrame.new(0, -0.22, 1.05), color="pink", mat="Neon" },
+        { name="Grip",     size=Vector3.new(0.18, 0.38, 0.22),offset=CFrame.new(0, -0.32, 0.5),  color="dark", mat="SmoothPlastic" },
+        { name="ScopeTube",size=Vector3.new(0.18, 0.18, 0.7), offset=CFrame.new(0, 0.38, -0.3), color="dark", mat="Metal", mesh="Cylinder" },
+        { name="ScopeLens",size=Vector3.new(0.24, 0.24, 0.08),offset=CFrame.new(0, 0.38, 0.15), color="cyan", mat="Neon", mesh="Cylinder" },
+        { name="ScopeFront",size=Vector3.new(0.26, 0.26, 0.14),offset=CFrame.new(0, 0.38, -0.7), color="cyan", mat="Neon", mesh="Cylinder" },
+    },
+    Katana = {
+        { name="Hilt",    size=Vector3.new(0.18, 0.18, 0.7), offset=CFrame.new(0, 0, 0.2),  color="dark", mat="SmoothPlastic", mesh="Cylinder" },
+        { name="HiltWrap1",size=Vector3.new(0.19, 0.19, 0.06),offset=CFrame.new(0, 0, 0.0),  color="gold", mat="SmoothPlastic", mesh="Cylinder" },
+        { name="HiltWrap2",size=Vector3.new(0.19, 0.19, 0.06),offset=CFrame.new(0, 0, 0.15), color="gold", mat="SmoothPlastic", mesh="Cylinder" },
+        { name="HiltWrap3",size=Vector3.new(0.19, 0.19, 0.06),offset=CFrame.new(0, 0, 0.3),  color="gold", mat="SmoothPlastic", mesh="Cylinder" },
+        { name="HiltWrap4",size=Vector3.new(0.19, 0.19, 0.06),offset=CFrame.new(0, 0, 0.45), color="gold", mat="SmoothPlastic", mesh="Cylinder" },
+        { name="Pommel",  size=Vector3.new(0.20, 0.20, 0.14),offset=CFrame.new(0, 0, 0.62), color="gold", mat="SmoothPlastic", mesh="Cylinder" },
+        { name="Guard",   size=Vector3.new(0.52, 0.06, 0.12),offset=CFrame.new(0, 0, -0.28),color="gold", mat="SmoothPlastic" },
+        { name="GuardRound",size=Vector3.new(0.16, 0.16, 0.10),offset=CFrame.new(0, 0, -0.28), color="dark", mat="SmoothPlastic", mesh="Cylinder" },
+        { name="Blade1",  size=Vector3.new(0.09, 0.26, 1.4), offset=CFrame.new(0, 0.05, -1.1), color="white", mat="SmoothPlastic" },
+        { name="Blade2",  size=Vector3.new(0.08, 0.22, 1.3), offset=CFrame.new(0, 0.09, -2.4), color="white", mat="SmoothPlastic" },
+        { name="BladeTip",size=Vector3.new(0.06, 0.16, 0.9), offset=CFrame.new(0, 0.12, -3.5), color="white", mat="SmoothPlastic" },
+        { name="Edge",    size=Vector3.new(0.10, 0.03, 3.6), offset=CFrame.new(0, 0.20, -2.0), color="gold", mat="Neon" },
+    },
+}
+
+-- ── 숨김 ────────────────────────────────────────────
+local hidden = setmetatable({}, {__mode="k"})
+local function hideObject(obj)
+    if hidden[obj] or not obj:IsA("BasePart") then return end
+    hidden[obj] = { trans = obj.Transparency }
+    obj.Transparency = 1
+    obj.CanCollide = false
+    for _, d in ipairs(obj:GetDescendants()) do
+        if d:IsA("Decal") or d:IsA("Texture") then
+            hidden[d] = { trans = d.Transparency }
+            d.Transparency = 1
+        elseif d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam") then
+            d.Enabled = false
+        end
+    end
+end
+local function unhideObject(obj)
+    local h = hidden[obj]
+    if not h then return end
+    if obj:IsA("BasePart") then obj.Transparency = h.trans or 0; obj.CanCollide = true
+    elseif obj:IsA("Decal") or obj:IsA("Texture") then obj.Transparency = h.trans or 0 end
+    hidden[obj] = nil
+end
+
+local function isArm(obj)
+    local cur = obj
+    while cur do
+        local compact = cur.Name:lower():gsub("[%s_%-]", "")
+        if compact:find("arm", 1, true) or compact:find("hand", 1, true) then return true end
+        cur = cur.Parent
+    end
+    return false
+end
+local function isGunPart(obj)
+    if not obj:IsA("BasePart") or isArm(obj) then return false end
+    local cur = obj
+    while cur do
+        if cur.Name == "ItemVisual" or cur:IsA("Tool") then return true end
+        local l = cur.Name:lower()
+        if l:find("gun",1,true) or l:find("weapon",1,true) or l:find("viewmodel",1,true) then return true end
+        cur = cur.Parent
+    end
+    return false
+end
+
+-- ── ViewModel 루트 ──────────────────────────────────
+local function getRoots()
+    local roots, seen = {}, {}
+    local function add(r) if r and not seen[r] then seen[r]=true; table.insert(roots,r) end end
+    local function scan(root)
+        if not root then return end
+        for _, d in ipairs(root:GetDescendants()) do
+            if d.Name == "ItemVisual" then add(d)
+            elseif (d:IsA("Model") or d:IsA("Folder")) and (d.Name:lower():find("viewmodel",1,true) or d.Name:lower()=="gun" or d.Name:lower()=="weapon") then add(d)
+            end
+        end
+    end
+    scan(cam); scan(lp.Character); scan(Workspace)
+    return roots
+end
+
+local function findHandle(root)
+    local h = root:FindFirstChild("Handle", true)
+    if h and h:IsA("BasePart") then return h end
+    for _, n in ipairs({"HumanoidRootPart","RootPart","Main","Body","Base"}) do
+        local p = root:FindFirstChild(n, true)
+        if p and p:IsA("BasePart") and not isArm(p) then return p end
+    end
+    local biggest
+    for _, d in ipairs(root:GetDescendants()) do
+        if d:IsA("BasePart") and isGunPart(d) then
+            if not biggest or d.Size.Magnitude > biggest.Size.Magnitude then biggest = d end
+        end
+    end
+    return biggest
+end
+
+-- ── 파츠 생성 (곡면/베벨) ───────────────────────────
+local function applyMesh(part, spec)
+    local meshName = spec.mesh
+    if not meshName or meshName == "Brick" then
+        -- 기본 브릭: Bevel은 SpecialMesh Brick + Scale로 완만하게
+        if spec.bevel then
+            local sm = Instance.new("SpecialMesh")
+            sm.MeshType = Enum.MeshType.Brick
+            sm.Scale = Vector3.new(1, 1, 1)
+            sm.Parent = part
+        end
+        return
+    end
+    local sm = Instance.new("SpecialMesh")
+    if meshName == "Cylinder" then
+        sm.MeshType = Enum.MeshType.Cylinder
+        -- SpecialMesh Cylinder는 Y축이 길이 → 파트 회전 필요 없이 스케일 조정
+        part.Size = Vector3.new(spec.size.X, spec.size.Y, spec.size.X)
+        sm.Scale = Vector3.new(1, 1, spec.size.Z / math.max(spec.size.X, 0.01))
+    elseif meshName == "Sphere" then
+        sm.MeshType = Enum.MeshType.Sphere
+        part.Size = spec.size
+    else
+        sm.MeshType = Enum.MeshType[meshName]
+        part.Size = spec.size
+    end
+    sm.Parent = part
+end
+
+local function createPart(spec)
+    local p = Instance.new("Part")
+    p.Name = spec.name
+    p.Anchored = false
+    p.CanCollide = false
+    p.CanQuery = false
+    p.CanTouch = false
+    p.CastShadow = false
+    p.Massless = true
+    p.TopSurface = Enum.SurfaceType.Smooth
+    p.BottomSurface = Enum.SurfaceType.Smooth
+    p.Material = Enum.Material[spec.mat or "SmoothPlastic"]
+    p.Color = C[spec.color] or C.white
+    if spec.mat == "Neon" or spec.glow then p.Reflectance = 0.2 end
+    if spec.refl then p.Reflectance = spec.refl end
+    p.Size = spec.size
+    applyMesh(p, spec)
+    return p
+end
+
+-- ── 모델 생성 (Handle에 Weld) ───────────────────────
+local activeModels = setmetatable({}, {__mode="k"})
+
+local function buildAndWeld(styleName, handle)
+    local def = STYLES[styleName] or STYLES.GoldSniper
+    local model = Instance.new("Model")
+    model.Name = "HQGun_" .. styleName
+
+    local parts = {}
+    for _, spec in ipairs(def) do
+        local p = createPart(spec)
+        p.Parent = model
+        parts[#parts + 1] = {part = p, offset = spec.offset}
+    end
+
+    -- Highlight
+    if CFG.glow then
+        local hl = Instance.new("Highlight")
+        hl.Name = "GunGlow"
+        hl.FillTransparency = 0.92
+        hl.OutlineTransparency = 0
+        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+        hl.OutlineColor = C.gold
+        hl.FillColor = C.gold
+        hl.Adornee = model
+        hl.Parent = model
+    end
+
+    -- Handle 기준 WeldConstraint
+    for _, item in ipairs(parts) do
+        local p = item.part
+        p.CFrame = handle.CFrame * item.offset
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0 = handle
+        weld.Part1 = p
+        weld.Parent = p
+    end
+
+    model.Parent = cam
+    return model
+end
+
+local function refresh()
+    local current = {}
+    if CFG.enabled then
+        for _, root in ipairs(getRoots()) do
+            if CFG.hideOriginal then
+                for _, d in ipairs(root:GetDescendants()) do
+                    if d:IsA("BasePart") and isGunPart(d) then hideObject(d) end
+                end
+            else
+                for _, d in ipairs(root:GetDescendants()) do unhideObject(d) end
+            end
+
+            local handle = findHandle(root)
+            if handle then
+                local model = activeModels[root]
+                if not model or not model.Parent then
+                    model = buildAndWeld(CFG.style, handle)
+                    activeModels[root] = model
+                end
+                current[root] = true
+            end
+        end
+    end
+
+    for root, model in pairs(activeModels) do
+        if not current[root] then
+            pcall(function() model:Destroy() end)
+            activeModels[root]
